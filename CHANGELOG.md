@@ -1,3 +1,7 @@
+# v1.1.0 -2026.12.12
+
+- Allow connection handlers to provide final state on termination
+
 ## v1.0.0 - 2026.09.23
 
 - The user selector takes precedence over the connection's own handlers.

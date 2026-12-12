@@ -170,7 +170,7 @@ pub fn ip_address_to_string(address: IpAddress) {
 }
 
 /// Extracts the IPv4 address inside an IPv4 mapped IPv6 address.
-/// 
+///
 /// ```gleam
 /// tup.unmap_ipv4(Ipv6(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001))
 /// // -> Ipv4(127, 0, 0, 1)
@@ -329,9 +329,9 @@ pub opaque type Next(user_state, user_message) {
     active_state: option.Option(socket.ActiveState),
   )
   /// Close the connection.
-  NormalStop
+  NormalStop(final_state: option.Option(user_state))
   /// Close the connection and exit abnormally with `reason`.
-  AbnormalStop(reason: String)
+  AbnormalStop(reason: String, final_state: option.Option(user_state))
 }
 
 /// Keeps the connection open and carries `state` into the next message.
@@ -348,7 +348,7 @@ pub fn continue(state: user_state) {
   Continue(state:, selector: option.None, active_state: option.None)
 }
 
-/// Sets the selector the connection receives user messages on from now on. Has 
+/// Sets the selector the connection receives user messages on from now on. Has
 /// no effect on a stop.
 ///
 /// Where this selector handles a message the connection would otherwise handle
@@ -402,7 +402,12 @@ pub fn with_active_state(
 /// }
 /// ```
 pub fn stop() {
-  NormalStop
+  NormalStop(option.None)
+}
+
+/// Closes the connection with custom state.
+pub fn stop_with_state(state: user_state) {
+  NormalStop(option.Some(state))
 }
 
 /// Closes the connection and exits abnormally with `reason`.
@@ -411,7 +416,12 @@ pub fn stop() {
 /// tup.stop_abnormal("client sent an invalid frame")
 /// ```
 pub fn stop_abnormal(reason: String) {
-  AbnormalStop(reason:)
+  AbnormalStop(reason:, final_state: option.None)
+}
+
+/// Closes the connection and exits abnormally with custom state and `reason`.
+pub fn stop_abnormal_with_state(state: user_state, reason: String) {
+  AbnormalStop(reason:, final_state: option.Some(state))
 }
 
 /// Converts a `Next` into the internal representation.
@@ -421,8 +431,9 @@ fn to_internal_next(
   case next {
     Continue(state:, selector:, active_state:) ->
       connection.Continue(state:, selector:, active_state:)
-    NormalStop -> connection.NormalStop
-    AbnormalStop(reason:) -> connection.AbnormalStop(reason:)
+    NormalStop(final_state:) -> connection.NormalStop(final_state:)
+    AbnormalStop(reason:, final_state:) ->
+      connection.AbnormalStop(reason:, final_state:)
   }
 }
 
@@ -476,15 +487,15 @@ pub opaque type Builder(user_state, user_message) {
 ///
 /// `on_init` runs once the connection is accepted. It receives the connection
 /// and a selector and returns the initial state together with the selector
-/// user messages are received on. 
-/// 
-/// `handler` runs for every `Message` and returns what the connection does next. 
-/// 
+/// user messages are received on.
+///
+/// `handler` runs for every `Message` and returns what the connection does next.
+///
 /// `on_close` runs once the connection has ended.
 ///
-/// By default the server listens on 127.0.0.1 port 3000 over plain TCP, starts 
+/// By default the server listens on 127.0.0.1 port 3000 over plain TCP, starts
 /// every connection in the `Once` active state, runs 20 acceptors and gives
-/// connections 15 seconds to finish on shutdown. Each of these can be changed 
+/// connections 15 seconds to finish on shutdown. Each of these can be changed
 /// with the builder function.
 ///
 /// ```gleam
@@ -574,10 +585,10 @@ pub fn infinite_shutdown_timeout(builder: Builder(user_state, user_message)) {
   Builder(..builder, shutdown_timeout: ShutdownNever)
 }
 
-/// The most bytes one read hands to your handler. Erlang's default is about 
+/// The most bytes one read hands to your handler. Erlang's default is about
 /// 9 KB.
 ///
-/// A larger buffer means fewer and bigger `Incoming` messages which pays off 
+/// A larger buffer means fewer and bigger `Incoming` messages which pays off
 /// when clients send a lot of data. Idle connections do not hold it.
 ///
 /// ```gleam
@@ -754,15 +765,15 @@ pub fn tls(certificate: Certificate) {
 /// Whether clients are asked for a certificate and what happens to a client
 /// that sends none.
 pub type ClientCertificates {
-  /// Ask for a certificate and check it against `trusting` when one comes. A 
+  /// Ask for a certificate and check it against `trusting` when one comes. A
   /// client that sends none is let through.
   Requested(trusting: TrustStore)
-  /// Ask for a certificate and refuse the handshake when none comes or it fails 
+  /// Ask for a certificate and refuse the handshake when none comes or it fails
   /// the check against `trusting`.
   Required(trusting: TrustStore)
 }
 
-/// The authorities client certificates are checked against. Must hold at least 
+/// The authorities client certificates are checked against. Must hold at least
 /// one certificate.
 pub type TrustStore {
   /// The authorities installed on the operating system.
@@ -876,7 +887,7 @@ pub fn named(
 /// The endpoint the named server listens on right now. Waits up to `timeout`
 /// milliseconds for the listener to answer.
 ///
-/// Returns `Error(Nil)` when no server runs under `name`, when it is suspended 
+/// Returns `Error(Nil)` when no server runs under `name`, when it is suspended
 /// or when the listener does not answer in time.
 ///
 /// ```gleam
@@ -904,8 +915,8 @@ fn root_endpoint(root: process.Pid, timeout: Int) -> Result(Endpoint, Nil) {
 
 /// Stop accepting connections and close the listen socket. Connections that
 /// are already open keep running.
-/// 
-/// While suspended the new clients are refused and `listen_endpoint` returns 
+///
+/// While suspended the new clients are refused and `listen_endpoint` returns
 /// `Error(Nil)`.
 ///
 /// Returns `Error(Nil)` when no server is running under the `name`.
@@ -921,11 +932,11 @@ pub fn suspend(name: process.Name(Server)) -> Result(Nil, Nil) {
   tree.terminate_child(root, tree.acceptor_pool)
 }
 
-/// Open the listen socket again and start accepting connections after `suspend`. 
+/// Open the listen socket again and start accepting connections after `suspend`.
 /// With port 0 the system picks a new port.
 ///
-/// Returns `Error(Nil)` when no server is running under `name` or when the 
-/// socket can't be opened again, for example because another program took the 
+/// Returns `Error(Nil)` when no server is running under `name` or when the
+/// socket can't be opened again, for example because another program took the
 /// port while the server was suspended.
 ///
 /// ```gleam
@@ -1035,23 +1046,23 @@ pub fn start(builder: Builder(user_state, user_message)) {
   //         ┆
   //         └─ Acceptor, worker N
   //
-  // At the time of writing the documentation lines, current implementation 
+  // At the time of writing the documentation lines, current implementation
   // provides these solutions over Glisten:
   //
-  // - There is no enforced process naming in Tup. Relay supervisors allows the 
+  // - There is no enforced process naming in Tup. Relay supervisors allows the
   //   children to accept and return arguments to the next children in the order.
-  //   *However*! This comes with a small tradeoff. Relay supervisors are using 
-  //   RestForOne strategies. On a connection supervisor restart the restart 
-  //   cascased through the inner relay and the listen socket is reopened. 
-  //   Glisten's acceptor uses a name for referencing its connection supervisor 
-  //   and allows each child survive the restarts without touching the port. 
+  //   *However*! This comes with a small tradeoff. Relay supervisors are using
+  //   RestForOne strategies. On a connection supervisor restart the restart
+  //   cascased through the inner relay and the listen socket is reopened.
+  //   Glisten's acceptor uses a name for referencing its connection supervisor
+  //   and allows each child survive the restarts without touching the port.
   //
-  // - Accept errors are handled properly. Glisten kills the acceptor on any 
-  //   accept error. In Tup I decided that on Closed or Einval we can stop 
+  // - Accept errors are handled properly. Glisten kills the acceptor on any
+  //   accept error. In Tup I decided that on Closed or Einval we can stop
   //   normally, on Emfile or Enfile it's better to wait some time, around 100ms.
   //   On Timeout or Econnaborted there is no reason to abnormally crash, just
   //   continue looping over the acceptor.
-  //   
+  //
   //   This matters most under descriptor exhaustion. Glisten treats Emfile as
   //   abnormal and its acceptors are Permanent so every acceptor crashes and
   //   is restarted straight back into the same error until the pool supervisor
@@ -1059,20 +1070,20 @@ pub fn start(builder: Builder(user_state, user_message)) {
   //
   // - Any handoff race is pretty much resolved. Glisten's connection waits for
   //   Ready with no monitor or timeout, so an acceptor dying mid handoff leaks
-  //   a connection process or, in the worst timing when acceptor died after 
-  //   transfering socket controls, a fd. Tup monitors the acceptor and 
+  //   a connection process or, in the worst timing when acceptor died after
+  //   transfering socket controls, a fd. Tup monitors the acceptor and
   //   demonitors on Ready.
   //
   // - The shutdown order is changed. Glisten kills the connections first while
-  //   acceptors still accept and the port is still open. This can create a 
-  //   scenario during the shutdown phase when the connections are accepted, 
-  //   leading them to fail. Tup kills acceptor and socket first and only after 
+  //   acceptors still accept and the port is still open. This can create a
+  //   scenario during the shutdown phase when the connections are accepted,
+  //   leading them to fail. Tup kills acceptor and socket first and only after
   //   that deals with connections.
   //
   // - Glisten has no timeout on accepting the connection. It may seem okay at
   //   first but there is no way to use the tracing and debugging features in
-  //   OTP that actor abstraction provides while the accept is infinitely 
-  //   waiting for the new connection. Tup has 30 seconds accept timeout that 
+  //   OTP that actor abstraction provides while the accept is infinitely
+  //   waiting for the new connection. Tup has 30 seconds accept timeout that
   //   can at least provide some interval for reading incomming OTP messages.
   //
   use <- trapping_exits
@@ -1111,8 +1122,8 @@ pub fn start(builder: Builder(user_state, user_message)) {
   })
 }
 
-/// Run `start` with exits trapped. The main reason why is so a server that 
-/// fails to start returns an `Error` instead of killing the caller through the 
+/// Run `start` with exits trapped. The main reason why is so a server that
+/// fails to start returns an `Error` instead of killing the caller through the
 /// link.
 @external(erlang, "tup_ffi", "trapping_exits")
 fn trapping_exits(start: fn() -> a) -> a
@@ -1356,7 +1367,8 @@ fn try_read(
 }
 
 /// Error for a certificate source that holds no certificate.
-const no_certificate = "No certificate was given. A listener with no certificate accepts connections and then fails every handshake."
+const no_certificate =
+  "No certificate was given. A listener with no certificate accepts connections and then fails every handshake."
 
 /// Decodes a PEM chain and private key, with `password` when the key is
 /// encrypted.
@@ -1410,7 +1422,8 @@ fn try_client_certificates(
 }
 
 /// Error for a trust store that holds no certificate.
-const no_trust_store = "The trust store holds no certificate. There is no authority to check client certificates against, so every client would be rejected."
+const no_trust_store =
+  "The trust store holds no certificate. There is no authority to check client certificates against, so every client would be rejected."
 
 /// Loads the trust store and pairs it with the peer verification options.
 /// `required` decides whether a client without a certificate is refused.

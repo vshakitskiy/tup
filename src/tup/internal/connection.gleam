@@ -67,8 +67,8 @@ pub type Next(user_state, user_message) {
     selector: option.Option(process.Selector(user_message)),
     active_state: option.Option(socket.ActiveState),
   )
-  NormalStop
-  AbnormalStop(reason: String)
+  NormalStop(final_state: option.Option(user_state))
+  AbnormalStop(reason: String, final_state: option.Option(user_state))
 }
 
 pub type Connection {
@@ -429,12 +429,14 @@ fn handle_next(
         option.None -> next
       }
     }
-    Acknowledged(user_state: state, handlers:, ..), NormalStop -> {
-      run_on_close(handlers, state)
+    Acknowledged(user_state: state, handlers:, ..), NormalStop(final_state:) -> {
+      run_on_close(handlers, option.unwrap(final_state, state))
       actor.stop()
     }
-    Acknowledged(user_state: state, handlers:, ..), AbnormalStop(reason:) -> {
-      run_on_close(handlers, state)
+    Acknowledged(user_state: state, handlers:, ..),
+      AbnormalStop(reason:, final_state:)
+    -> {
+      run_on_close(handlers, option.unwrap(final_state, state))
 
       dynamic.string(reason)
       |> exit
@@ -442,8 +444,8 @@ fn handle_next(
     // This function should be called after the Ready message, so we assume these
     // branches are unreachable.
     Initialised(..), Continue(..) -> actor.continue(state)
-    Initialised(..), NormalStop -> actor.stop()
-    Initialised(..), AbnormalStop(reason:) ->
+    Initialised(..), NormalStop(..) -> actor.stop()
+    Initialised(..), AbnormalStop(reason:, ..) ->
       dynamic.string(reason)
       |> exit
   }
